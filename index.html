@@ -61,8 +61,9 @@
         };
 
         // --- 預設配置參數 ---
-        const DEFAULT_TITLE = "福和國中新春摸彩活動";
+        const DEFAULT_TITLE = "福和國中115年新春摸彩活動";
         const DEFAULT_API_URL = "https://script.google.com/macros/s/AKfycbzD8MiEpo8j-FbCwmAWZIIDxMcVTebxk6Hpc66QevbuXFuAeh6YAW07UNsPoR4cyMcEFg/exec";
+        const DEFAULT_PRIZES = ['500元', '600元', '1200元', '2000元', '3000元', '5000元'];
         const ADMIN_PASSWORD = "2928";
 
         // 完整的 Google Apps Script 後端程式碼範本
@@ -244,7 +245,32 @@ function doGet(e) {
 
             const [loginForm, setLoginForm] = useState({ idTail: '', name: '' });
             const [stats, setStats] = useState({ total: 0, winners: 0, nonWinners: 0 });
-            const [prize, setPrize] = useState('500元');
+
+            // 獎項列表狀態（預設讀取 localStorage）
+            const [prizes, setPrizes] = useState(() => {
+                try {
+                    const saved = localStorage.getItem('lottery_prizes');
+                    if (saved) {
+                        const parsed = JSON.parse(saved);
+                        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+                    }
+                } catch (e) {
+                    console.warn('讀取獎項列表失敗', e);
+                }
+                return DEFAULT_PRIZES;
+            });
+            const [newPrizeInput, setNewPrizeInput] = useState('');
+
+            const [prize, setPrize] = useState(() => {
+                try {
+                    const saved = localStorage.getItem('lottery_prizes');
+                    if (saved) {
+                        const parsed = JSON.parse(saved);
+                        if (Array.isArray(parsed) && parsed.length > 0) return parsed[0];
+                    }
+                } catch (e) {}
+                return DEFAULT_PRIZES[0];
+            });
             const [drawCount, setDrawCount] = useState(1);
             const [recentWinners, setRecentWinners] = useState([]);
             const [roundNum, setRoundNum] = useState(1);
@@ -273,6 +299,14 @@ function doGet(e) {
                 document.title = eventTitle || DEFAULT_TITLE;
                 localStorage.setItem('lottery_event_title', eventTitle);
             }, [eventTitle]);
+
+            // 同步獎項列表至 localStorage，並確保當前選擇的獎項有效
+            useEffect(() => {
+                localStorage.setItem('lottery_prizes', JSON.stringify(prizes));
+                if (prizes.length > 0 && !prizes.includes(prize)) {
+                    setPrize(prizes[0]);
+                }
+            }, [prizes, prize]);
 
             // 同步 API URL 草稿
             useEffect(() => {
@@ -497,6 +531,31 @@ function doGet(e) {
                 }
             };
 
+            const handleAddPrize = (e) => {
+                e.preventDefault();
+                const trimmed = newPrizeInput.trim();
+                if (!trimmed) {
+                    showMessage('error', '請輸入獎項名稱');
+                    return;
+                }
+                if (prizes.includes(trimmed)) {
+                    showMessage('error', '此獎項已經存在！');
+                    return;
+                }
+                setPrizes([...prizes, trimmed]);
+                setNewPrizeInput('');
+                showMessage('success', `已新增獎項：「${trimmed}」`);
+            };
+
+            const handleDeletePrize = (targetPrize) => {
+                if (prizes.length <= 1) {
+                    showMessage('error', '系統至少需要保留一個獎項');
+                    return;
+                }
+                setPrizes(prizes.filter(p => p !== targetPrize));
+                showMessage('success', `已刪除獎項：「${targetPrize}」`);
+            };
+
             return (
                 <div className="min-h-screen flex flex-col">
                     {/* 浮動固定式標題列 */}
@@ -663,65 +722,10 @@ function doGet(e) {
                             {/* 2. 抽籤頁面 */}
                             {activeTab === 'draw' && (
                                 <div className="p-6 sm:p-10 md:p-12">
-                                    <div className="grid grid-cols-3 gap-3 sm:gap-6 mb-10 text-center">
-                                        <div className="bg-indigo-50/70 p-4 sm:p-6 rounded-3xl border border-indigo-100">
-                                            <span className="text-xs font-black text-indigo-700 block mb-1">總人數</span>
-                                            <span className="text-2xl sm:text-4xl font-black text-indigo-900">{stats.total}</span>
-                                        </div>
-                                        <div className="bg-emerald-50/70 p-4 sm:p-6 rounded-3xl border border-emerald-100">
-                                            <span className="text-xs font-black text-emerald-700 block mb-1">中籤數</span>
-                                            <span className="text-2xl sm:text-4xl font-black text-emerald-900">{stats.winners}</span>
-                                        </div>
-                                        <div className="bg-slate-100 p-4 sm:p-6 rounded-3xl border border-slate-200">
-                                            <span className="text-xs font-black text-slate-600 block mb-1">未中籤</span>
-                                            <span className="text-2xl sm:text-4xl font-black text-slate-800">{stats.nonWinners}</span>
-                                        </div>
-                                    </div>
-
-                                    <div className="bg-slate-50 p-6 sm:p-10 rounded-[2rem] border border-slate-200 mb-10 text-center">
-                                        <h3 className="text-xl sm:text-2xl font-black mb-6 flex items-center justify-center gap-2 text-slate-800">
-                                            <Icon name="award" className="text-amber-500" size={26} />
-                                            第 {roundNum} 輪抽籤設定
-                                        </h3>
-                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 mb-8 max-w-xl mx-auto text-left">
-                                            <div className="space-y-2">
-                                                <label className="text-xs font-black text-slate-500 ml-1">選擇獎項</label>
-                                                <select
-                                                    value={prize}
-                                                    onChange={e => setPrize(e.target.value)}
-                                                    className="w-full p-4 rounded-2xl border-2 border-slate-200 bg-white font-black text-lg outline-none focus:border-indigo-500 cursor-pointer"
-                                                >
-                                                    <option>500元</option>
-                                                    <option>600元</option>
-                                                    <option>1200元</option>
-                                                    <option>2000元</option>
-                                                    <option>3000元</option>
-                                                    <option>5000元</option>
-                                                </select>
-                                            </div>
-                                            <div className="space-y-2">
-                                                <label className="text-xs font-black text-slate-500 ml-1">抽出人數</label>
-                                                <input
-                                                    type="number"
-                                                    min="1"
-                                                    value={drawCount}
-                                                    onChange={e => setDrawCount(parseInt(e.target.value, 10) || 1)}
-                                                    className="w-full p-4 rounded-2xl border-2 border-slate-200 bg-white font-black text-lg outline-none focus:border-indigo-500"
-                                                />
-                                            </div>
-                                        </div>
-                                        <button
-                                            onClick={handleDraw}
-                                            disabled={loading || stats.nonWinners === 0}
-                                            className="w-full max-w-xl bg-indigo-600 hover:bg-indigo-700 text-white py-5 rounded-2xl font-black text-xl shadow-xl active:scale-[0.98] transition-all flex items-center justify-center gap-3 disabled:opacity-50 mx-auto"
-                                        >
-                                            {loading ? <Icon name="loader-2" className="animate-spin" /> : <><Icon name="sparkles" size={24} /> 啟動隨機抽籤</>}
-                                        </button>
-                                    </div>
-
+                                    {/* 中籤結果區塊：呈現在「總人數」、「中籤數」、「未中籤」列的上方 */}
                                     {recentWinners.length > 0 && (
-                                        <div className="mt-12 text-center">
-                                            <h4 className="font-black text-slate-800 mb-8 flex items-center gap-3 border-b-2 border-slate-100 pb-4 justify-center text-xl sm:text-2xl">
+                                        <div className="mb-10 text-center bg-emerald-50/40 border-2 border-emerald-200 rounded-[2rem] p-6 sm:p-8">
+                                            <h4 className="font-black text-slate-800 mb-6 flex items-center gap-3 border-b-2 border-emerald-100 pb-4 justify-center text-xl sm:text-2xl">
                                                 <Icon name="party-popper" className="text-emerald-500" size={28} />
                                                 恭喜中籤！（{prize}）
                                             </h4>
@@ -746,6 +750,59 @@ function doGet(e) {
                                             </div>
                                         </div>
                                     )}
+
+                                    <div className="grid grid-cols-3 gap-3 sm:gap-6 mb-10 text-center">
+                                        <div className="bg-indigo-50/70 p-4 sm:p-6 rounded-3xl border border-indigo-100">
+                                            <span className="text-xs font-black text-indigo-700 block mb-1">總人數</span>
+                                            <span className="text-2xl sm:text-4xl font-black text-indigo-900">{stats.total}</span>
+                                        </div>
+                                        <div className="bg-emerald-50/70 p-4 sm:p-6 rounded-3xl border border-emerald-100">
+                                            <span className="text-xs font-black text-emerald-700 block mb-1">中籤數</span>
+                                            <span className="text-2xl sm:text-4xl font-black text-emerald-900">{stats.winners}</span>
+                                        </div>
+                                        <div className="bg-slate-100 p-4 sm:p-6 rounded-3xl border border-slate-200">
+                                            <span className="text-xs font-black text-slate-600 block mb-1">未中籤</span>
+                                            <span className="text-2xl sm:text-4xl font-black text-slate-800">{stats.nonWinners}</span>
+                                        </div>
+                                    </div>
+
+                                    <div className="bg-slate-50 p-6 sm:p-10 rounded-[2rem] border border-slate-200 text-center">
+                                        <h3 className="text-xl sm:text-2xl font-black mb-6 flex items-center justify-center gap-2 text-slate-800">
+                                            <Icon name="award" className="text-amber-500" size={26} />
+                                            第 {roundNum} 輪抽籤設定
+                                        </h3>
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 mb-8 max-w-xl mx-auto text-left">
+                                            <div className="space-y-2">
+                                                <label className="text-xs font-black text-slate-500 ml-1">選擇獎項</label>
+                                                <select
+                                                    value={prize}
+                                                    onChange={e => setPrize(e.target.value)}
+                                                    className="w-full p-4 rounded-2xl border-2 border-slate-200 bg-white font-black text-lg outline-none focus:border-indigo-500 cursor-pointer"
+                                                >
+                                                    {prizes.map((p, idx) => (
+                                                        <option key={idx} value={p}>{p}</option>
+                                                    ))}
+                                                </select>
+                                            </div>
+                                            <div className="space-y-2">
+                                                <label className="text-xs font-black text-slate-500 ml-1">抽出人數</label>
+                                                <input
+                                                    type="number"
+                                                    min="1"
+                                                    value={drawCount}
+                                                    onChange={e => setDrawCount(parseInt(e.target.value, 10) || 1)}
+                                                    className="w-full p-4 rounded-2xl border-2 border-slate-200 bg-white font-black text-lg outline-none focus:border-indigo-500"
+                                                />
+                                            </div>
+                                        </div>
+                                        <button
+                                            onClick={handleDraw}
+                                            disabled={loading || stats.nonWinners === 0}
+                                            className="w-full max-w-xl bg-indigo-600 hover:bg-indigo-700 text-white py-5 rounded-2xl font-black text-xl shadow-xl active:scale-[0.98] transition-all flex items-center justify-center gap-3 disabled:opacity-50 mx-auto"
+                                        >
+                                            {loading ? <Icon name="loader-2" className="animate-spin" /> : <><Icon name="sparkles" size={24} /> 啟動隨機抽籤</>}
+                                        </button>
+                                    </div>
                                 </div>
                             )}
 
@@ -773,6 +830,51 @@ function doGet(e) {
                                         <p className="text-xs text-slate-500 mt-2">
                                             已自動儲存於本機瀏覽器（localStorage: lottery_event_title）。
                                         </p>
+                                    </div>
+
+                                    {/* 獎項管理功能 */}
+                                    <div className="p-6 sm:p-8 border-2 border-amber-200 rounded-[2rem] bg-amber-50/20">
+                                        <h3 className="text-lg font-black mb-2 text-slate-800 flex items-center gap-2">
+                                            <Icon name="gift" className="text-amber-500" size={20} />
+                                            獎項管理（即時同步至抽籤頁面選單）
+                                        </h3>
+                                        <p className="text-xs text-slate-500 mb-4">
+                                            可自由新增或刪除獎項內容，變更將自動儲存於本機瀏覽器（localStorage: lottery_prizes）。
+                                        </p>
+                                        <form onSubmit={handleAddPrize} className="flex gap-3 mb-5">
+                                            <input
+                                                type="text"
+                                                value={newPrizeInput}
+                                                onChange={(e) => setNewPrizeInput(e.target.value)}
+                                                placeholder="輸入新獎項（例如：頭獎 10000元）"
+                                                className="flex-1 p-3.5 bg-white border-2 border-slate-200 rounded-xl outline-none focus:border-amber-500 font-bold text-sm sm:text-base"
+                                            />
+                                            <button
+                                                type="submit"
+                                                className="px-5 py-3.5 bg-amber-500 hover:bg-amber-600 text-white rounded-xl font-bold text-sm transition-colors flex items-center gap-1.5 shrink-0"
+                                            >
+                                                <Icon name="plus" size={18} />
+                                                新增獎項
+                                            </button>
+                                        </form>
+                                        <div className="flex flex-wrap gap-2.5">
+                                            {prizes.map((p, idx) => (
+                                                <span
+                                                    key={idx}
+                                                    className="inline-flex items-center gap-2 px-4 py-2 bg-white border border-amber-200 rounded-full text-sm font-bold text-slate-800 shadow-sm"
+                                                >
+                                                    {p}
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleDeletePrize(p)}
+                                                        title={`刪除 ${p}`}
+                                                        className="text-slate-400 hover:text-rose-600 transition-colors flex items-center"
+                                                    >
+                                                        <Icon name="x" size={16} />
+                                                    </button>
+                                                </span>
+                                            ))}
+                                        </div>
                                     </div>
 
                                     {/* Google Apps Script API 網址設定 */}
