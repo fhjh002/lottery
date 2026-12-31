@@ -300,6 +300,16 @@ function doGet(e) {
                 localStorage.setItem('lottery_event_title', eventTitle);
             }, [eventTitle]);
 
+            // 當抽籤結果更新且有中籤者時，自動平滑捲動回頁面最上方
+            useEffect(() => {
+                if (recentWinners.length > 0 && activeTab === 'draw') {
+                    const timer = setTimeout(() => {
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }, 100);
+                    return () => clearTimeout(timer);
+                }
+            }, [recentWinners, activeTab]);
+
             // 同步獎項列表至 localStorage，並確保當前選擇的獎項有效
             useEffect(() => {
                 localStorage.setItem('lottery_prizes', JSON.stringify(prizes));
@@ -455,6 +465,7 @@ function doGet(e) {
                         fetchStats();
                         playSuccessSound();
                         showMessage('success', `本輪抽籤已完成！`);
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
                     } else {
                         showMessage('error', data.message || '抽籤失敗');
                     }
