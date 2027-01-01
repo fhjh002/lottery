@@ -441,6 +441,38 @@ function doGet(e) {
                     showMessage('error', '無法連線至 Google 試算表（已自動切換為本機測試模式，部署到 GitHub Pages 後即可正常連線）。');
                 }
             }, [apiUrl, isDemoMode, updateDemoStats, showMessage]);
+
+            // 進入頁面或切換分頁時重新抓取統計數據
+            useEffect(() => {
+                fetchStats();
+            }, [activeTab, fetchStats]);
+
+            /**
+             * 使用 Web Audio API 合成慶祝音效（相容 HTTPS 公開網站）
+             */
+            const playSuccessSound = () => {
+                try {
+                    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+                    const now = ctx.currentTime;
+                    [523.25, 659.25, 783.99, 1046.50].forEach((freq, i) => {
+                        const osc = ctx.createOscillator();
+                        const g = ctx.createGain();
+                        osc.type = 'triangle';
+                        osc.frequency.setValueAtTime(freq, now + i * 0.12);
+                        g.gain.setValueAtTime(0, now + i * 0.12);
+                        g.gain.linearRampToValueAtTime(0.3, now + i * 0.12 + 0.05);
+                        g.gain.exponentialRampToValueAtTime(0.01, now + i * 0.12 + 0.5);
+                        osc.connect(g);
+                        g.connect(ctx.destination);
+                        osc.start(now + i * 0.12);
+                        osc.stop(now + i * 0.12 + 0.5);
+                    });
+                } catch (e) {
+                    console.warn("音效播放失敗", e);
+                }
+            };
+
+            const handleTabClick = (tab) => {
                 if (tab === 'login') {
                     setActiveTab(tab);
                     setConfirmState(null);
@@ -812,6 +844,10 @@ function doGet(e) {
                                 <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-md shrink-0">
                                     <Icon name="gift" size={22} />
                                 </div>
+                                <h1 className="text-lg sm:text-xl font-black text-indigo-800 tracking-tight truncate">
+                                    {eventTitle || DEFAULT_TITLE}
+                                </h1>
+                            </div>
                             <span className={`hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-bold shrink-0 ${
                                 isDemoMode
                                     ? 'bg-amber-50 text-amber-700 border-amber-200'
