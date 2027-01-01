@@ -62,159 +62,9 @@
 
         // --- 預設配置參數 ---
         const DEFAULT_TITLE = "福和國中115年新春摸彩活動";
-        const DEFAULT_API_URL = "https://script.google.com/macros/s/AKfycbzD8MiEpo8j-FbCwmAWZIIDxMcVTebxk6Hpc66QevbuXFuAeh6YAW07UNsPoR4cyMcEFg/exec";
+        const API_URL = "https://script.google.com/macros/s/AKfycbw-hGOXEw3WB6ApNpVRJMai00gEy1A47sOBZm5ZJrDaF2HZrT4TOcz1OAa5tcD9Yu85/exec";
         const DEFAULT_PRIZES = ['500元', '600元', '1200元', '2000元', '3000元', '5000元'];
         const ADMIN_PASSWORD = "2928";
-
-        // 完整的 Google Apps Script 後端程式碼範本
-        const GAS_CODE_TEMPLATE = `/**
- * 摸彩系統 Google Apps Script 後端資料庫引擎
- * 工作表名稱必須為：名單
- * 欄位順序：A=時間戳記, B=身分證後四碼, C=姓名, D=中籤狀態, E=獎項
- */
-const SHEET_NAME = '名單';
-
-function getSheet() {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  let sheet = ss.getSheetByName(SHEET_NAME);
-  if (!sheet) {
-    sheet = ss.insertSheet(SHEET_NAME);
-    sheet.appendRow(['時間戳記', '身分證後四碼', '姓名', '中籤狀態', '獎項']);
-  }
-  return sheet;
-}
-
-function doGet(e) {
-  const action = e.parameter.action;
-  const sheet = getSheet();
-  let result = { status: 'error', message: '未知的操作指令' };
-
-  try {
-    if (action === 'getStats') {
-      const data = sheet.getDataRange().getValues();
-      const rows = data.slice(1).filter(r => r[1] !== '' || r[2] !== '');
-      const total = rows.length;
-      let winners = 0;
-      const prizes = new Set();
-
-      rows.forEach(r => {
-        if (r[3] === '已中籤') {
-          winners++;
-          if (r[4]) prizes.add(r[4]);
-        }
-      });
-
-      result = {
-        status: 'success',
-        total: total,
-        winners: winners,
-        nonWinners: total - winners,
-        roundNum: prizes.size + 1
-      };
-    } 
-    else if (action === 'getList') {
-      const data = sheet.getDataRange().getValues();
-      const list = [];
-      for (let i = 1; i < data.length; i++) {
-        if (data[i][1] !== '' || data[i][2] !== '') {
-          list.push({
-            rowIndex: i + 1,
-            timestamp: data[i][0] ? String(data[i][0]) : '',
-            idTail: String(data[i][1]).replace(/^'/, '').trim(),
-            name: String(data[i][2]).trim(),
-            status: String(data[i][3]).trim(),
-            prize: String(data[i][4] || '').trim()
-          });
-        }
-      }
-      result = { status: 'success', list: list };
-    }
-    else if (action === 'deleteRow') {
-      const rowIndex = parseInt(e.parameter.rowIndex, 10);
-      if (rowIndex > 1 && rowIndex <= sheet.getLastRow()) {
-        sheet.deleteRow(rowIndex);
-        result = { status: 'success', message: '資料已刪除' };
-      } else {
-        result = { status: 'error', message: '無效的列編號' };
-      }
-    }
-    else if (action === 'register') {
-      const idTail = String(e.parameter.idTail || '').trim();
-      const name = String(e.parameter.name || '').trim();
-
-      if (!idTail || !name) {
-        result = { status: 'error', message: '身分證後四碼與姓名不可為空' };
-      } else {
-        const data = sheet.getDataRange().getValues();
-        const isDuplicate = data.slice(1).some(r => String(r[1]).trim() === idTail && String(r[2]).trim() === name);
-        if (isDuplicate) {
-          result = { status: 'error', message: '此人員已經登錄過囉！' };
-        } else {
-          sheet.appendRow([new Date(), "'" + idTail, name, '未中籤', '']);
-          result = { status: 'success', message: '登錄成功' };
-        }
-      }
-    } 
-    else if (action === 'draw') {
-      const prize = String(e.parameter.prize || '獎項').trim();
-      const count = parseInt(e.parameter.count, 10) || 1;
-      const data = sheet.getDataRange().getValues();
-      
-      // 收集尚未中籤者的列索引 (1-based sheet row)
-      const candidates = [];
-      for (let i = 1; i < data.length; i++) {
-        if ((data[i][1] !== '' || data[i][2] !== '') && data[i][3] !== '已中籤') {
-          candidates.push({ rowIndex: i + 1, idTail: data[i][1], name: data[i][2] });
-        }
-      }
-
-      if (candidates.length < count) {
-        result = { status: 'error', message: '抽籤池人數不足' };
-      } else {
-        // Fisher-Yates 洗牌演算法隨機抽籤
-        for (let i = candidates.length - 1; i > 0; i--) {
-          const j = Math.floor(Math.random() * (i + 1));
-          const temp = candidates[i];
-          candidates[i] = candidates[j];
-          candidates[j] = temp;
-        }
-
-        const selected = candidates.slice(0, count);
-        const winnerLabels = [];
-        selected.forEach(w => {
-          sheet.getRange(w.rowIndex, 4).setValue('已中籤');
-          sheet.getRange(w.rowIndex, 5).setValue(prize);
-          winnerLabels.push(w.idTail + ' ' + w.name);
-        });
-
-        result = { status: 'success', winners: winnerLabels };
-      }
-    } 
-    else if (action === 'resetPool') {
-      const lastRow = sheet.getLastRow();
-      if (lastRow > 1) {
-        const count = lastRow - 1;
-        const statusRange = sheet.getRange(2, 4, count, 1);
-        const prizeRange = sheet.getRange(2, 5, count, 1);
-        statusRange.setValues(Array(count).fill(['未中籤']));
-        prizeRange.setValues(Array(count).fill(['']));
-      }
-      result = { status: 'success', message: '抽籤池已重置' };
-    } 
-    else if (action === 'fullReset') {
-      const lastRow = sheet.getLastRow();
-      if (lastRow > 1) {
-        sheet.deleteRows(2, lastRow - 1);
-      }
-      result = { status: 'success', message: '資料庫已清空' };
-    }
-  } catch (err) {
-    result = { status: 'error', message: err.toString() };
-  }
-
-  return ContentService.createTextOutput(JSON.stringify(result))
-    .setMimeType(ContentService.MimeType.JSON);
-}`;
 
         /**
          * QR Code 圖片組件
@@ -311,23 +161,6 @@ function doGet(e) {
                 return localStorage.getItem('lottery_event_title') || DEFAULT_TITLE;
             });
 
-            // API 網址狀態（優先讀取網址參數，其次讀取 localStorage）
-            const [apiUrl, setApiUrl] = useState(() => {
-                if (typeof window !== 'undefined') {
-                    const params = new URLSearchParams(window.location.search);
-                    const urlApi = params.get('api');
-                    if (urlApi && urlApi.startsWith('https://')) {
-                        localStorage.setItem('lottery_api_url', urlApi);
-                        return urlApi;
-                    }
-                }
-                return localStorage.getItem('lottery_api_url') || DEFAULT_API_URL;
-            });
-            const [apiUrlDraft, setApiUrlDraft] = useState(apiUrl);
-
-            // 資料庫建立指引展開/收合狀態
-            const [showGuide, setShowGuide] = useState(false);
-
             // 相似資料檢查狀態
             const [similarGroups, setSimilarGroups] = useState([]);
             const [hasCheckedSimilar, setHasCheckedSimilar] = useState(false);
@@ -344,10 +177,10 @@ function doGet(e) {
             ]);
 
             // 動態取得目前頁面公開網址供 QR Code 使用（自動帶入目前的 API 網址與標題，確保手機掃碼同步連線）
+            // 動態取得目前頁面公開網址供 QR Code 使用
             const currentUrl = typeof window !== 'undefined'
                 ? (() => {
                     const url = new URL(`${window.location.origin}${window.location.pathname}`);
-                    if (apiUrl) url.searchParams.set('api', apiUrl);
                     if (eventTitle && eventTitle !== DEFAULT_TITLE) url.searchParams.set('title', eventTitle);
                     return url.toString();
                 })()
@@ -376,11 +209,6 @@ function doGet(e) {
                     setPrize(prizes[0]);
                 }
             }, [prizes, prize]);
-
-            // 同步 API URL 草稿
-            useEffect(() => {
-                setApiUrlDraft(apiUrl);
-            }, [apiUrl]);
 
             /**
              * 顯示提示訊息，並在出現錯誤訊息時自動平滑捲動至頁面頂端
@@ -438,14 +266,13 @@ function doGet(e) {
                 setRoundNum(prizeSet.size + 1);
             }, []);
 
-            const fetchStats = useCallback(async (targetUrl = apiUrl) => {
-                if (!targetUrl) return;
+            const fetchStats = useCallback(async () => {
                 if (isDemoMode) {
                     updateDemoStats();
                     return;
                 }
                 try {
-                    const data = await fetchWithRetry(`${targetUrl}?action=getStats`);
+                    const data = await fetchWithRetry(`${API_URL}?action=getStats`);
                     setStats({
                         total: data.total || 0,
                         winners: data.winners || 0,
@@ -456,7 +283,7 @@ function doGet(e) {
                     console.warn("無法連線至 Google 試算表 API", error);
                     showMessage('error', '無法連線至 Google 試算表，請確認網路連線或 Google Apps Script 部署權限（需設為「所有人」）。');
                 }
-            }, [apiUrl, isDemoMode, updateDemoStats, showMessage]);
+            }, [isDemoMode, updateDemoStats, showMessage]);
 
             // 進入頁面或切換分頁時重新抓取統計數據
             useEffect(() => {
@@ -545,7 +372,7 @@ function doGet(e) {
                 }
                 try {
                     const data = await fetchWithRetry(
-                        `${apiUrl}?action=register&idTail=${encodeURIComponent(loginForm.idTail)}&name=${encodeURIComponent(loginForm.name.trim())}`
+                        `${API_URL}?action=register&idTail=${encodeURIComponent(loginForm.idTail)}&name=${encodeURIComponent(loginForm.name.trim())}`
                     );
                     if (data.status === 'success') {
                         showMessage('success', '資料登錄成功！祝您幸運中大獎！');
@@ -589,7 +416,7 @@ function doGet(e) {
                 }
                 try {
                     const data = await fetchWithRetry(
-                        `${apiUrl}?action=draw&prize=${encodeURIComponent(prize)}&count=${drawCount}`
+                        `${API_URL}?action=draw&prize=${encodeURIComponent(prize)}&count=${drawCount}`
                     );
                     if (data.status === 'success') {
                         const cleanWinners = (data.winners || []).map(w => String(w).replace(/[()]/g, ''));
@@ -620,7 +447,7 @@ function doGet(e) {
                     return;
                 }
                 try {
-                    await fetchWithRetry(`${apiUrl}?action=resetPool`);
+                    await fetchWithRetry(`${API_URL}?action=resetPool`);
                     setRecentWinners([]);
                     await fetchStats();
                     showMessage('success', '抽籤池已重置，全員恢復抽籤資格。');
@@ -643,7 +470,7 @@ function doGet(e) {
                     return;
                 }
                 try {
-                    await fetchWithRetry(`${apiUrl}?action=fullReset`);
+                    await fetchWithRetry(`${API_URL}?action=fullReset`);
                     setRecentWinners([]);
                     await fetchStats();
                     showMessage('success', '資料庫已完全清空。');
@@ -744,15 +571,15 @@ function doGet(e) {
                             } else {
                                 const dist = getEditDistance(cleanNameA, cleanNameB);
                                 const maxLen = Math.max(cleanNameA.length, cleanNameB.length);
-                                if (dist === 1 || (maxLen >= 4 && dist <= 2)) {
-                                    reasons.push(`姓名雷同（僅差 ${dist} 字）`);
+                                if (dist === 1 || (maxLen >= 4 && dist === 2)) {
+                                    reasons.push(`姓名雷同（差 ${dist} 字）`);
                                 }
                             }
                         }
 
                         if (reasons.length > 0) {
                             groups.push({
-                                id: `${a.rowIndex}-${b.rowIndex}`,
+                                id: `${i}-${j}`,
                                 reason: reasons.join('、'),
                                 items: [a, b]
                             });
@@ -769,18 +596,15 @@ function doGet(e) {
                     let list = [];
                     if (isDemoMode) {
                         list = demoDataRef.current.map((item, idx) => ({
-                            rowIndex: idx + 2,
-                            idTail: item.idTail,
-                            name: item.name,
-                            status: item.status,
-                            prize: item.prize
+                            ...item,
+                            rowIndex: idx + 2
                         }));
                     } else {
-                        const data = await fetchWithRetry(`${apiUrl}?action=getList`);
+                        const data = await fetchWithRetry(`${API_URL}?action=getList`);
                         if (data.status === 'success' && Array.isArray(data.list)) {
                             list = data.list;
                         } else {
-                            showMessage('error', '後端尚未支援讀取清單（getList），請參考下方指引更新 Code.gs 並重新部署。');
+                            showMessage('error', '後端尚未支援讀取清單（getList），請確認 Apps Script 已更新並重新部署。');
                             setCheckingSimilar(false);
                             return;
                         }
@@ -809,9 +633,9 @@ function doGet(e) {
                         );
                         updateDemoStats();
                     } else {
-                        const data = await fetchWithRetry(`${apiUrl}?action=deleteRow&rowIndex=${item.rowIndex}`);
+                        const data = await fetchWithRetry(`${API_URL}?action=deleteRow&rowIndex=${item.rowIndex}`);
                         if (data.status !== 'success') {
-                            showMessage('error', data.message || '刪除失敗，請確認 Code.gs 已更新並重新部署。');
+                            showMessage('error', data.message || '刪除失敗，請確認 Apps Script 已更新並重新部署。');
                             setLoading(false);
                             return;
                         }
@@ -1184,99 +1008,6 @@ function doGet(e) {
                                                 </span>
                                             ))}
                                         </div>
-                                    </div>
-
-                                    {/* Google Apps Script API 網址設定 */}
-                                    <div className="p-6 sm:p-8 border-2 border-slate-200 rounded-[2rem] bg-white">
-                                        <h3 className="text-lg font-black mb-2 text-slate-800 flex items-center gap-2">
-                                            <Icon name="link" className="text-slate-600" size={20} />
-                                            Google Apps Script API 網址設定
-                                        </h3>
-                                        <p className="text-xs text-slate-500 mb-4">
-                                            切換至自己新建的 Google 試算表後端時，請將部署後的 Web App 網址貼於此處。
-                                        </p>
-                                        <input
-                                            type="url"
-                                            value={apiUrlDraft}
-                                            onChange={(e) => setApiUrlDraft(e.target.value)}
-                                            placeholder="https://script.google.com/macros/s/.../exec"
-                                            className="w-full p-3.5 bg-slate-50 border-2 border-slate-200 rounded-xl outline-none focus:border-indigo-500 text-sm font-mono mb-4"
-                                        />
-                                        <div className="flex flex-wrap gap-3">
-                                            <button
-                                                type="button"
-                                                onClick={handleSaveApiUrl}
-                                                className="px-6 py-2.5 bg-indigo-600 text-white rounded-xl font-bold text-sm hover:bg-indigo-700 transition-colors"
-                                            >
-                                                儲存並連線
-                                            </button>
-                                            <button
-                                                type="button"
-                                                onClick={handleRestoreDefaultApi}
-                                                className="px-6 py-2.5 bg-slate-100 text-slate-600 rounded-xl font-bold text-sm hover:bg-slate-200 transition-colors"
-                                            >
-                                                恢復預設網址
-                                            </button>
-                                        </div>
-                                    </div>
-
-                                    {/* 可收合：資料庫建立指引 (Google Sheets + Apps Script) */}
-                                    <div className="border-2 border-emerald-200 rounded-[2rem] bg-emerald-50/20 overflow-hidden">
-                                        <button
-                                            type="button"
-                                            onClick={() => setShowGuide(!showGuide)}
-                                            className="w-full p-6 sm:p-8 flex items-center justify-between text-left hover:bg-emerald-50/50 transition-colors"
-                                        >
-                                            <div className="flex items-center gap-3">
-                                                <Icon name="book-open" className="text-emerald-600" size={22} />
-                                                <span className="text-lg font-black text-emerald-900">
-                                                    資料庫建立指引 (Google Sheets + Apps Script)
-                                                </span>
-                                            </div>
-                                            <Icon name={showGuide ? 'chevron-up' : 'chevron-down'} className="text-emerald-700" size={22} />
-                                        </button>
-                                        {showGuide && (
-                                            <div className="px-6 pb-8 sm:px-8 space-y-6 border-t border-emerald-200/70 pt-6 text-sm text-slate-700">
-                                                <div>
-                                                    <h4 className="font-black text-emerald-900 mb-2">步驟一：建立 Google 試算表結構</h4>
-                                                    <p className="mb-2">新增一份空白 Google 試算表，將下方工作表頁籤重新命名為 <code className="bg-emerald-100 text-emerald-900 px-1.5 py-0.5 rounded font-bold">名單</code>，並於第 1 列輸入以下欄位標題：</p>
-                                                    <div className="grid grid-cols-5 gap-1.5 text-center text-xs font-bold">
-                                                        <div className="bg-white border border-emerald-200 rounded-lg p-2">A 欄<br /><span className="text-slate-900">時間戳記</span></div>
-                                                        <div className="bg-white border border-emerald-200 rounded-lg p-2">B 欄<br /><span className="text-slate-900">身分證後四碼</span></div>
-                                                        <div className="bg-white border border-emerald-200 rounded-lg p-2">C 欄<br /><span className="text-slate-900">姓名</span></div>
-                                                        <div className="bg-white border border-emerald-200 rounded-lg p-2">D 欄<br /><span className="text-slate-900">中籤狀態</span></div>
-                                                        <div className="bg-white border border-emerald-200 rounded-lg p-2">E 欄<br /><span className="text-slate-900">獎項</span></div>
-                                                    </div>
-                                                </div>
-
-                                                <div>
-                                                    <h4 className="font-black text-emerald-900 mb-2">步驟二：貼上 Apps Script 程式碼並部署</h4>
-                                                    <ol className="list-decimal list-inside space-y-1.5 leading-relaxed">
-                                                        <li>點擊試算表上方選單的 <strong>「擴充功能」 → 「Apps Script」</strong>。</li>
-                                                        <li>刪除編輯器內原有的程式碼，貼上下方提供的 <strong>Code.gs</strong> 完整程式碼並按 <strong>儲存</strong>。</li>
-                                                        <li>點擊右上角 <strong>「部署」 → 「新增部署作業」</strong>，類型選擇 <strong>「網頁應用程式」</strong>。</li>
-                                                        <li>「執行身分」選擇 <strong>我 (Execute as Me)</strong>。</li>
-                                                        <li>「誰可以存取」務必選擇 <strong>所有人 (Anyone)</strong>，接著點擊部署並完成授權。</li>
-                                                        <li>複製產生的 <strong>網頁應用程式網址</strong>，貼回上方「Google Apps Script API 網址設定」欄位並儲存。</li>
-                                                    </ol>
-                                                </div>
-
-                                                <div>
-                                                    <div className="flex items-center justify-between mb-2">
-                                                        <h4 className="font-black text-emerald-900">Code.gs 完整後端程式碼</h4>
-                                                        <button
-                                                            type="button"
-                                                            onClick={handleCopyGasCode}
-                                                            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 text-white rounded-lg text-xs font-bold hover:bg-emerald-700 transition-colors"
-                                                        >
-                                                            <Icon name="copy" size={14} />
-                                                            一鍵複製程式碼
-                                                        </button>
-                                                    </div>
-                                                    <pre className="bg-slate-900 text-slate-100 p-4 rounded-2xl overflow-x-auto text-xs leading-relaxed font-mono max-h-72">{GAS_CODE_TEMPLATE}</pre>
-                                                </div>
-                                            </div>
-                                        )}
                                     </div>
 
                                     {/* 抽籤池重置 */}
