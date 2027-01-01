@@ -301,13 +301,26 @@ function doGet(e) {
             const [recentWinners, setRecentWinners] = useState([]);
             const [roundNum, setRoundNum] = useState(1);
 
-            // 自訂標題狀態（預設讀取 localStorage）
+            // 自訂標題狀態（優先讀取網址參數，其次讀取 localStorage）
             const [eventTitle, setEventTitle] = useState(() => {
+                if (typeof window !== 'undefined') {
+                    const params = new URLSearchParams(window.location.search);
+                    const urlTitle = params.get('title');
+                    if (urlTitle) return urlTitle;
+                }
                 return localStorage.getItem('lottery_event_title') || DEFAULT_TITLE;
             });
 
-            // API 網址狀態（預設讀取 localStorage）
+            // API 網址狀態（優先讀取網址參數，其次讀取 localStorage）
             const [apiUrl, setApiUrl] = useState(() => {
+                if (typeof window !== 'undefined') {
+                    const params = new URLSearchParams(window.location.search);
+                    const urlApi = params.get('api');
+                    if (urlApi && urlApi.startsWith('https://')) {
+                        localStorage.setItem('lottery_api_url', urlApi);
+                        return urlApi;
+                    }
+                }
                 return localStorage.getItem('lottery_api_url') || DEFAULT_API_URL;
             });
             const [apiUrlDraft, setApiUrlDraft] = useState(apiUrl);
@@ -327,12 +340,17 @@ function doGet(e) {
                 { idTail: '5678', name: '陳大華', status: '未中籤', prize: '' },
                 { idTail: '9012', name: '林美玲', status: '未中籤', prize: '' },
                 { idTail: '3456', name: '張志豪', status: '未中籤', prize: '' },
-                { idTail: '7890', name: '李雅婷', status: '未中籤', prize: '' },
+                { idTail: '7890', name: '李雅婷', status: '未中籤', prize: '' }
             ]);
 
-            // 動態取得目前頁面公開網址供 QR Code 使用
+            // 動態取得目前頁面公開網址供 QR Code 使用（自動帶入目前的 API 網址與標題，確保手機掃碼同步連線）
             const currentUrl = typeof window !== 'undefined'
-                ? `${window.location.origin}${window.location.pathname}`
+                ? (() => {
+                    const url = new URL(`${window.location.origin}${window.location.pathname}`);
+                    if (apiUrl) url.searchParams.set('api', apiUrl);
+                    if (eventTitle && eventTitle !== DEFAULT_TITLE) url.searchParams.set('title', eventTitle);
+                    return url.toString();
+                })()
                 : '';
 
             // 同步標題至 document.title 與 localStorage
@@ -435,10 +453,8 @@ function doGet(e) {
                     });
                     setRoundNum(data.roundNum || 1);
                 } catch (error) {
-                    console.warn("外部 API 無法連線（可能為預覽環境 CORS 限制），自動切換至本機展示模式以供測試。");
-                    setIsDemoMode(true);
-                    updateDemoStats();
-                    showMessage('error', '無法連線至 Google 試算表（已自動切換為本機測試模式，部署到 GitHub Pages 後即可正常連線）。');
+                    console.warn("無法連線至 Google 試算表 API", error);
+                    showMessage('error', '無法連線至 Google 試算表，請確認網路連線或 Google Apps Script 部署權限（需設為「所有人」）。');
                 }
             }, [apiUrl, isDemoMode, updateDemoStats, showMessage]);
 
